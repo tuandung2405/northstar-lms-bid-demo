@@ -2,17 +2,27 @@ services:
   - type: web
     name: northstar-lms-bid-demo
     runtime: node
+    plan: free
+    region: singapore
+    repo: https://github.com/tuandung2405/northstar-lms-bid-demo
+    branch: main
+    autoDeployTrigger: commit
     buildCommand: npm install --omit=dev
     startCommand: npm start
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
         value: production
-      - key: DEMO_ACCESS_PASSWORD
-        sync: false
       - key: DATABASE_URL
         fromDatabase:
           name: northstar-demo-access
           property: connectionString
-      - key: OPENROUTER_API_KEY
-        sync: false
+      - key: DEMO_ACCESS_LIMIT
+        value: '10'
+databases:
+  - name: northstar-demo-access
+    plan: free
+    region: singapore
+    postgresMajorVersion: '18'
+    databaseName: northstar_demo_access
+    user: northstar_demo_access_user
