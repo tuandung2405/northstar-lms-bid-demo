@@ -10,5 +10,5 @@ services:
         value: production
       - key: DEMO_ACCESS_PASSWORD
         sync: false
-      - key: XAI_API_KEY
+      - key: OPENROUTER_API_KEY
         sync: false

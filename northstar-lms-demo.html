@@ -125,7 +125,7 @@ render=function(){if(!currentAccount())return;document.body.dataset.role=current
 const priorGoLogin=go;
 go=function(target){if(!currentAccount()){toast('Vui lòng đăng nhập');return}priorGoLogin(target)};
 if(currentAccount()){document.body.classList.add('signed-in');document.body.dataset.role=currentAccount().role;page={manager:'dashboard',teacher:'gradebook',student:'quizList',parent:'parent'}[currentAccount().role];render()}else{document.body.dataset.role=''}
-</script><script>/* Grok grades through the localhost server. Teacher remains final approver. */
+</script><script>/* AI grades through the server. Teacher remains final approver. */
 const reviewBeforeGrok = views.review;
 views.review = () => {
   let html = reviewBeforeGrok();
@@ -133,43 +133,43 @@ views.review = () => {
   const ai = state.submission?.grokGrade;
   html = html.replace('AI CHẤM SƠ BỘ', ai ? 'GROK ĐÃ CHẤM SƠ BỘ' : 'CHỜ GROK CHẤM');
   if (ai) {
-    html = html.replace(/Điểm sơ bộ: [^<]+/, `Điểm Grok: ${ai.score} / 10`);
+    html = html.replace(/Điểm sơ bộ: [^<]+/, `Điểm AI: ${ai.score} / 10`);
     html = html.replace(/id="grade"([^>]*?)value="[^"]*"/, `id="grade"$1value="${state.review?.grade ?? ai.score}"`);
   }
-  const panel = `<div class="section card form-card"><div class="section-title"><h2>Chấm Writing bằng Grok</h2><span class="badge ${ai ? 'good' : 'warn'}">${ai ? safe(ai.model) : 'Chưa gọi API'}</span></div><p class="sub" style="line-height:1.7">Bài viết được gửi đến xAI để chấm theo rubric KET A2. Điểm AI chỉ là đề xuất; giáo viên duyệt trước khi công bố.</p><button class="btn" id="grok-button" onclick="gradeWithGrok()" style="margin-top:16px" ${state.reviewed ? 'disabled' : ''}>${ai ? 'Chấm lại bằng Grok' : 'Chấm bài bằng Grok →'}</button><div id="grok-status" aria-live="polite" style="margin-top:13px"></div>${ai ? `<div class="card table-card" style="margin-top:18px"><table><thead><tr><th>Tiêu chí</th><th>Điểm</th><th>Nhận xét</th></tr></thead><tbody>${ai.criteria.map(c => `<tr><td>${safe(c.name)}</td><td>${safe(c.score)}/${safe(c.max)}</td><td>${safe(c.comment)}</td></tr>`).join('')}</tbody></table></div><div class="notice">Nhận xét Grok: ${safe(ai.feedback)}</div>` : ''}</div>`;
+  const panel = `<div class="section card form-card"><div class="section-title"><h2>Chấm Writing bằng AI</h2><span class="badge ${ai ? 'good' : 'warn'}">${ai ? safe(ai.model) : 'Chưa gọi API'}</span></div><p class="sub" style="line-height:1.7">Bài viết được gửi đến mô hình miễn phí qua OpenRouter để chấm theo rubric KET A2. Điểm AI chỉ là đề xuất; giáo viên duyệt trước khi công bố.</p><button class="btn" id="grok-button" onclick="gradeWithGrok()" style="margin-top:16px" ${state.reviewed ? 'disabled' : ''}>${ai ? 'Chấm lại bằng AI' : 'Chấm bài bằng AI →'}</button><div id="grok-status" aria-live="polite" style="margin-top:13px"></div>${ai ? `<div class="card table-card" style="margin-top:18px"><table><thead><tr><th>Tiêu chí</th><th>Điểm</th><th>Nhận xét</th></tr></thead><tbody>${ai.criteria.map(c => `<tr><td>${safe(c.name)}</td><td>${safe(c.score)}/${safe(c.max)}</td><td>${safe(c.comment)}</td></tr>`).join('')}</tbody></table></div><div class="notice">Nhận xét AI: ${safe(ai.feedback)}</div>` : ''}</div>`;
   return html + panel;
 };
 
 async function gradeWithGrok() {
   if (!state.studentDone || !state.submission?.writing) return toast('Chưa có bài Writing để chấm');
-  if (!['localhost', '127.0.0.1'].includes(location.hostname)) return toast('Hãy mở demo bằng máy chủ localhost để gọi Grok');
+  if (location.protocol === 'file:') return toast('Hãy mở demo bằng máy chủ để dùng AI');
   const button = el('grok-button'), status = el('grok-status');
   button.disabled = true;
   status.className = 'notice';
-  status.textContent = 'Đang gửi bài và chờ Grok chấm…';
+  status.textContent = 'Đang gửi bài và chờ AI chấm…';
   try {
     const response = await fetch('/api/grade-writing', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({writing:state.submission.writing})});
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error || 'Gọi Grok thất bại');
+    if (!response.ok) throw new Error(result.error || 'Gọi AI thất bại');
     state.submission.grokGrade = result;
     save();
     render();
     el('feedback').value = result.feedback;
-    toast(`Grok đề xuất ${result.score}/10. Giáo viên có thể chỉnh và duyệt.`);
+    toast(`AI đề xuất ${result.score}/10. Giáo viên có thể chỉnh và duyệt.`);
   } catch (error) {
     status.className = 'notice';
     status.style.background = '#fff0f0';
     status.style.color = '#b43c4c';
-    status.textContent = `Chấm bằng Grok chưa thành công: ${error.message}`;
+    status.textContent = `Chấm bằng AI chưa thành công: ${error.message}`;
     button.disabled = false;
   }
 }
-</script><script>/* Teacher brief -> Grok draft -> editable quiz -> publish. */
+</script><script>/* Teacher brief -> AI draft -> editable quiz -> publish. */
 const manualQuizView = views.quizBuilder;
-views.quizBuilder = () => `${title('Tạo bài kiểm tra bằng AI','Nhập chủ đề; Grok tạo bản nháp để giáo viên kiểm tra trước khi giao')}<div class="card form-card" style="max-width:900px"><div class="form-grid"><label class="field">Lớp học<select id="ai-quiz-class"><option>KET 2A</option><option>PET 1B</option><option>IELTS 6.0</option></select></label><label class="field">Chủ đề<input id="ai-quiz-topic" placeholder="Ví dụ: Daily routines, thì hiện tại đơn"></label></div><label class="field">Yêu cầu thêm (không bắt buộc)<textarea id="ai-quiz-notes" rows="3" placeholder="Ví dụ: Có một câu về trạng từ chỉ tần suất"></textarea></label><button class="btn" id="ai-quiz-button" onclick="generateQuickQuiz()">✦ Tạo 3 câu bằng Grok</button> <button class="btn secondary" onclick="showManualQuiz()">Nhập câu hỏi thủ công</button><div id="ai-quiz-status" aria-live="polite" style="margin-top:14px"></div></div><div id="quiz-editor" style="display:none;margin-top:24px">${manualQuizView()}</div>`;
+views.quizBuilder = () => `${title('Tạo bài kiểm tra bằng AI','Nhập chủ đề; AI tạo bản nháp để giáo viên kiểm tra trước khi giao')}<div class="card form-card" style="max-width:900px"><div class="form-grid"><label class="field">Lớp học<select id="ai-quiz-class"><option>KET 2A</option><option>PET 1B</option><option>IELTS 6.0</option></select></label><label class="field">Chủ đề<input id="ai-quiz-topic" placeholder="Ví dụ: Daily routines, thì hiện tại đơn"></label></div><label class="field">Yêu cầu thêm (không bắt buộc)<textarea id="ai-quiz-notes" rows="3" placeholder="Ví dụ: Có một câu về trạng từ chỉ tần suất"></textarea></label><button class="btn" id="ai-quiz-button" onclick="generateQuickQuiz()">✦ Tạo 3 câu bằng AI</button> <button class="btn secondary" onclick="showManualQuiz()">Nhập câu hỏi thủ công</button><div id="ai-quiz-status" aria-live="polite" style="margin-top:14px"></div></div><div id="quiz-editor" style="display:none;margin-top:24px">${manualQuizView()}</div>`;
 function showManualQuiz(){el('quiz-editor').style.display='block';el('quiz-editor').scrollIntoView({behavior:'smooth',block:'start'})}
 let quizGenerating=false;
-async function generateQuickQuiz(){if(quizGenerating)return;const klass=el('ai-quiz-class').value,topic=el('ai-quiz-topic').value.trim(),notes=el('ai-quiz-notes').value.trim(),status=el('ai-quiz-status'),button=el('ai-quiz-button');if(topic.length<3){toast('Hãy nhập chủ đề bài kiểm tra');return}if(location.protocol==='file:'){toast('Hãy mở demo qua máy chủ để dùng Grok');return}const level=klass.startsWith('KET')?'KET A2':klass.startsWith('PET')?'PET B1':'IELTS';quizGenerating=true;button.disabled=true;status.className='notice';status.textContent='Grok đang tạo câu hỏi…';try{const response=await fetch('/api/generate-quiz',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic,level,notes})});const draft=await response.json();if(!response.ok)throw new Error(draft.error||'Không thể tạo bài');showManualQuiz();el('quiz-title').value=draft.title;el('quiz-class').value=klass;draft.questions.forEach((q,i)=>{const n=i+1;el(`q${n}-text`).value=q.text;['a','b','c'].forEach((key,j)=>el(`q${n}-${key}`).value=q.options[j]);el(`q${n}-correct`).value=String(q.correct)});status.textContent=`Grok đã tạo bản nháp bằng ${draft.model}. Hãy đọc, sửa câu hỏi và đáp án rồi bấm “Lưu và giao”.`;toast('Đã tạo 3 câu hỏi, chờ giáo viên duyệt')}catch(error){status.className='notice';status.style.background='#fff0f0';status.style.color='#b43c4c';status.textContent='Tạo bài chưa thành công: '+error.message}finally{quizGenerating=false;button.disabled=false}}
+async function generateQuickQuiz(){if(quizGenerating)return;const klass=el('ai-quiz-class').value,topic=el('ai-quiz-topic').value.trim(),notes=el('ai-quiz-notes').value.trim(),status=el('ai-quiz-status'),button=el('ai-quiz-button');if(topic.length<3){toast('Hãy nhập chủ đề bài kiểm tra');return}if(location.protocol==='file:'){toast('Hãy mở demo qua máy chủ để dùng AI');return}const level=klass.startsWith('KET')?'KET A2':klass.startsWith('PET')?'PET B1':'IELTS';quizGenerating=true;button.disabled=true;status.className='notice';status.textContent='AI đang tạo câu hỏi…';try{const response=await fetch('/api/generate-quiz',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic,level,notes})});const draft=await response.json();if(!response.ok)throw new Error(draft.error||'Không thể tạo bài');showManualQuiz();el('quiz-title').value=draft.title;el('quiz-class').value=klass;draft.questions.forEach((q,i)=>{const n=i+1;el(`q${n}-text`).value=q.text;['a','b','c'].forEach((key,j)=>el(`q${n}-${key}`).value=q.options[j]);el(`q${n}-correct`).value=String(q.correct)});status.textContent=`AI đã tạo bản nháp bằng ${draft.model}. Hãy đọc, sửa câu hỏi và đáp án rồi bấm “Lưu và giao”.`;toast('Đã tạo 3 câu hỏi, chờ giáo viên duyệt')}catch(error){status.className='notice';status.style.background='#fff0f0';status.style.color='#b43c4c';status.textContent='Tạo bài chưa thành công: '+error.message}finally{quizGenerating=false;button.disabled=false}}
 </script><script>views.notice=()=>title("Thông báo học phí","Kênh Gmail chưa bật trên bản demo public")+`<div class="card form-card"><h2>Thông báo mẫu</h2><p class="sub" style="line-height:1.8;margin:14px 0">Bản triển khai trình bày dùng dữ liệu giả. Chức năng gửi email thật cần được kết nối với tài khoản và quyền gửi của trung tâm ở môi trường riêng.</p></div>`;render();</script></body></html>
 
 
