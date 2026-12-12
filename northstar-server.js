@@ -2,6 +2,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const {Pool} = require('pg');
 
 const html = path.join(__dirname, 'northstar-lms-demo.html');
 const port = Number(process.env.PORT || process.env.NORTHSTAR_PORT || 8765);
@@ -9,6 +10,10 @@ const model = 'openrouter/free';
 const production = process.env.NODE_ENV === 'production';
 const accessPassword = process.env.DEMO_ACCESS_PASSWORD || '';
 if (production && (!accessPassword || accessPassword.length < 16)) throw new Error('Production requires DEMO_ACCESS_PASSWORD of at least 16 characters.');
+const accessLimit = 10;
+let accessUses = 0;
+const accessDb = process.env.DATABASE_URL ? new Pool({connectionString: process.env.DATABASE_URL, max: 2}) : null;
+const accessFingerprint = crypto.createHash('sha256').update(accessPassword).digest('hex');
 const sessions = new Map();
 const attempts = new Map();
 const loginWindowMs = 15 * 60 * 1000;
@@ -35,6 +40,17 @@ function token(req) { return /(?:^|;\s*)northstar_session=([a-f0-9]{64})(?:;|$)/
 function authenticated(req) { if (!production) return true; const id = token(req), expiry = sessions.get(id); if (!expiry) return false; if (expiry < Date.now()) { sessions.delete(id); return false; } return true; }
 function sameOrigin(req) { const origin = req.headers.origin; if (!origin) return false; try { const u = new URL(origin); return u.host === req.headers.host && (u.protocol === 'https:' || !production && u.protocol === 'http:'); } catch { return false; } }
 function limited(map, key, max, windowMs) { const now = Date.now(), item = map.get(key); if (!item || item.until < now) { map.set(key, {count: 1, until: now + windowMs}); return false; } item.count++; return item.count > max; }
+async function reserveAccessUse() {
+  if (!accessDb) {
+    if (accessUses >= accessLimit) return false;
+    accessUses++;
+    return true;
+  }
+  await accessDb.query('CREATE TABLE IF NOT EXISTS demo_access_usage (id integer PRIMARY KEY, fingerprint text NOT NULL, used integer NOT NULL)');
+  await accessDb.query('INSERT INTO demo_access_usage (id, fingerprint, used) VALUES (1, $1, 0) ON CONFLICT (id) DO UPDATE SET fingerprint = EXCLUDED.fingerprint, used = 0 WHERE demo_access_usage.fingerprint <> EXCLUDED.fingerprint', [accessFingerprint]);
+  const result = await accessDb.query('UPDATE demo_access_usage SET used = used + 1 WHERE id = 1 AND used < $1 RETURNING used', [accessLimit]);
+  return result.rowCount === 1;
+}
 function loginPage() { return `<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Northstar LMS · Quyền truy cập</title><style>body{font:16px system-ui;background:#f5f7fb;color:#16233b;display:grid;place-items:center;min-height:100vh;margin:0}.box{background:#fff;border-radius:16px;padding:36px;width:min(360px,calc(100% - 50px));box-shadow:0 14px 50px #16233b18}h1{font-size:24px}input,button{box-sizing:border-box;width:100%;padding:13px;border-radius:8px;font:inherit}input{border:1px solid #cad2e0}button{margin-top:12px;border:0;background:#405de6;color:#fff;cursor:pointer}p{color:#718096;font-size:13px}</style><div class="box"><h1>Northstar LMS</h1><p>Bản demo dành cho người có mã truy cập.</p><form method="post" action="/access"><input name="password" type="password" placeholder="Mã truy cập demo" required autocomplete="off"><button type="submit">Mở demo</button></form></div></html>`; }
 
 function send(res, status, data) {
@@ -110,14 +126,19 @@ async function generateQuiz(req, res) {
 http.createServer((req, res) => {
   if (req.method === 'GET' && req.url === '/health') return send(res, 200, {status:'ok'});
   if (req.method === 'POST' && req.url === '/access' && production) {
-    if (limited(attempts, ip(req), 8, loginWindowMs)) return send(res, 429, {error:'Quá nhiều lần thử. Vui lòng chờ 15 phút.'});
+    if (limited(attempts, ip(req), 20, loginWindowMs)) return send(res, 429, {error:'Quá nhiều lần thử. Vui lòng chờ 15 phút.'});
     let body = '';
     req.on('data', chunk => { body += chunk; if (body.length > 1000) req.destroy(); });
-    return req.on('end', () => {
+    return req.on('end', async () => {
       if (!sameOrigin(req)) return send(res, 403, {error:'Nguồn không hợp lệ.'});
       const guess = new URLSearchParams(body).get('password') || '';
       const a = crypto.createHash('sha256').update(guess).digest(), b = crypto.createHash('sha256').update(accessPassword).digest();
       if (!crypto.timingSafeEqual(a, b)) return send(res, 401, {error:'Mã truy cập không đúng.'});
+      try {
+        if (!await reserveAccessUse()) return send(res, 403, {error:'Mã truy cập đã hết 10 lượt sử dụng.'});
+      } catch {
+        return send(res, 503, {error:'Chưa kiểm tra được số lượt sử dụng mã. Vui lòng thử lại sau.'});
+      }
       const id = crypto.randomBytes(32).toString('hex');
       sessions.set(id, Date.now() + sessionMs);
       res.writeHead(303, {'Set-Cookie':`northstar_session=${id}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800`, 'Location':'/northstar-lms-demo.html', 'Cache-Control':'no-store'});
