@@ -7,7 +7,7 @@ This package is a **demo with synthetic data**, not a production LMS. Login acco
 1. Put the contents of this folder at the root of a private Git repository.
 2. In Render, create a Blueprint from `render.yaml` (or a Node web service with start command `npm start` and health check `/health`).
 3. Set `DEMO_ACCESS_PASSWORD` to a unique random value of at least 16 characters. Share it only with intended reviewers.
-4. Set `XAI_API_KEY` in Render's environment settings. Do not commit it or enter it in the web page.
+4. Set `XAI_API_KEY` in Render's environment settings to enable Grok grading and quiz generation. Without it, those two endpoints return a configuration error while the rest of the demo remains available. Do not commit the key or enter it in the web page.
 5. Deploy. Render provides an HTTPS `onrender.com` URL. Confirm `/health` returns `{"status":"ok"}`, then verify the password gate, teacher quiz generation and Writing grading with synthetic data.
 
 The public build intentionally disables sending real Gmail messages. The AI API is accessible only after the server password gate. The app's four sample accounts all use `Demo@123` **after** the gate and are for presentation only.

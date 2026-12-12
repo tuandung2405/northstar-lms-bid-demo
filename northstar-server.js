@@ -9,7 +9,6 @@ const model = process.env.XAI_MODEL || 'grok-4.7';
 const production = process.env.NODE_ENV === 'production';
 const accessPassword = process.env.DEMO_ACCESS_PASSWORD || '';
 if (production && (!accessPassword || accessPassword.length < 16)) throw new Error('Production requires DEMO_ACCESS_PASSWORD of at least 16 characters.');
-if (production && !process.env.XAI_API_KEY) throw new Error('Production requires XAI_API_KEY.');
 const sessions = new Map();
 const attempts = new Map();
 const loginWindowMs = 15 * 60 * 1000;
