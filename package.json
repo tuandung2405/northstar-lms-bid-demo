@@ -1,0 +1,7 @@
+{
+  "name": "northstar-lms-bid-demo",
+  "private": true,
+  "version": "0.1.0",
+  "engines": {"node": ">=20"},
+  "scripts": {"start": "node northstar-server.js"}
+}

@@ -1,0 +1,25 @@
+# Northstar LMS: public bid demo
+
+This package is a **demo with synthetic data**, not a production LMS. Login accounts and roles in the browser are simulated. Keep real student, parent, payment and contact data out of it.
+
+## Deploy on Render
+
+1. Put the contents of this folder at the root of a private Git repository.
+2. In Render, create a Blueprint from `render.yaml` (or a Node web service with start command `npm start` and health check `/health`).
+3. Set `DEMO_ACCESS_PASSWORD` to a unique random value of at least 16 characters. Share it only with intended reviewers.
+4. Set `XAI_API_KEY` in Render's environment settings. Do not commit it or enter it in the web page.
+5. Deploy. Render provides an HTTPS `onrender.com` URL. Confirm `/health` returns `{"status":"ok"}`, then verify the password gate, teacher quiz generation and Writing grading with synthetic data.
+
+The public build intentionally disables sending real Gmail messages. The AI API is accessible only after the server password gate. The app's four sample accounts all use `Demo@123` **after** the gate and are for presentation only.
+
+## Security boundary
+
+- `DEMO_ACCESS_PASSWORD` is checked on the server; the browser receives a random, HTTP-only, Secure, SameSite=Strict session cookie with an eight-hour lifetime.
+- xAI key stays server-side. Both AI endpoints require the access session, same-origin POST, input validation, rate limits and a 30-second upstream timeout.
+- The server serves only this HTML file and `/health`; it has no directory listing, upload route or filesystem path supplied by a request.
+- Client-side role selection is **not** secure authorization. Do not add real records until server-side users, ownership checks, persistence and audit logging are built.
+- Browser session data is per browser, not shared between real users or devices.
+
+## Local run
+
+With Node.js 20 or later: set `XAI_API_KEY` in your local shell, run `node northstar-server.js`, then open `http://localhost:8765/northstar-lms-demo.html`. Local mode does not require `DEMO_ACCESS_PASSWORD` and must not be bound to a public interface.
