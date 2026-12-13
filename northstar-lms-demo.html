@@ -306,7 +306,7 @@ const financeRows=()=>[
  ...reportExamples
 ];
 let financeFilter='',financeStatus='all';
-function changeFinanceFilter(){financeFilter=el('finance-search').value.trim().toLocaleLowerCase('vi-VN');financeStatus=el('finance-status').value;render()}
+function changeFinanceFilter(){financeFilter=el('finance-search').value.trim().toLocaleLowerCase('vi-VN');financeStatus=el('finance-status').value;selectedFinanceRow='';render()}
 function financeStatusName(r){const net=r.gross-r.discount;return r.paid>=net?'Đã đóng':r.paid>0?'Đóng một phần':'Chưa đóng'}
 function filteredFinanceRows(){return financeRows().filter(r=>(!financeFilter||[r.parent,r.student,r.course,r.term].join(' ').toLocaleLowerCase('vi-VN').includes(financeFilter))&&(financeStatus==='all'||financeStatusName(r)===financeStatus))}
 let selectedFinanceRow='';
