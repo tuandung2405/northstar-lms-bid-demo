@@ -294,6 +294,40 @@ go=function(p){if(p==='promotions'){if(currentAccount()?.role!=='manager')return
 const resetBeforePromotion=resetDemo;
 resetDemo=function(){resetBeforePromotion();if(!state.finance.promotions){state.finance.promotions=[];save()}};
 render();
+</script><script>
+/* Manager finance report. Seeded rows are labelled as demo data; Minh Anh rows use the live session ledger. */
+const reportExamples=[
+ {id:'p2-1',parent:'Trần Thu Lan',student:'Gia Bảo',course:'PET B1 · PET 1B',term:'Học phí tháng 12/2026',gross:2800000,discount:200000,paid:2600000,due:'20/12/2026',payments:[{amount:2600000,note:'Chuyển khoản · GD-GB-1201',at:'2026-12-08T09:00:00+07:00'}]},
+ {id:'p3-1',parent:'Lê Minh Phúc',student:'Khánh Linh',course:'IELTS · IELTS 6.0',term:'Học phí tháng 12/2026',gross:3600000,discount:0,paid:1800000,due:'20/12/2026',payments:[{amount:1800000,note:'Chuyển khoản · GD-KL-1202',at:'2026-12-09T10:30:00+07:00'}]},
+ {id:'p4-1',parent:'Phạm Thanh Hoa',student:'Hoàng Nam',course:'KET A2 · KET 2A',term:'Học phí tháng 12/2026',gross:2400000,discount:0,paid:0,due:'20/12/2026',payments:[]}
+];
+const financeRows=()=>[
+ ...state.finance.items.map(x=>({id:'live-'+x.id,parent:state.finance.parent,student:state.finance.student,course:x.course||'KET A2 · KET 2A',term:x.term,gross:x.amount,discount:x.discount||0,paid:x.paid,due:x.due,promotionCode:x.promotionCode||'',payments:x.payments||[],live:true})),
+ ...reportExamples
+];
+let financeFilter='',financeStatus='all';
+function changeFinanceFilter(){financeFilter=el('finance-search').value.trim().toLocaleLowerCase('vi-VN');financeStatus=el('finance-status').value;render()}
+function financeStatusName(r){const net=r.gross-r.discount;return r.paid>=net?'Đã đóng':r.paid>0?'Đóng một phần':'Chưa đóng'}
+function filteredFinanceRows(){return financeRows().filter(r=>(!financeFilter||[r.parent,r.student,r.course,r.term].join(' ').toLocaleLowerCase('vi-VN').includes(financeFilter))&&(financeStatus==='all'||financeStatusName(r)===financeStatus))}
+let selectedFinanceRow='';
+function showFinanceDetail(id){selectedFinanceRow=id;render();el('finance-detail')?.scrollIntoView({behavior:'smooth',block:'start'})}
+views.financeReport=()=>{
+ const rows=filteredFinanceRows(),gross=rows.reduce((n,r)=>n+r.gross,0),discount=rows.reduce((n,r)=>n+r.discount,0),paid=rows.reduce((n,r)=>n+r.paid,0),balance=gross-discount-paid;
+ const chosen=financeRows().find(r=>r.id===selectedFinanceRow);
+ return title('Báo cáo thu học phí','Theo phụ huynh, học sinh và khóa học · dữ liệu mẫu và giao dịch trong phiên')+
+ `<div class="grid4"><div class="card metric"><label>Phụ huynh trong kết quả</label><div class="value">${new Set(rows.map(r=>r.parent)).size}</div></div><div class="card metric"><label>Tổng phải thu sau giảm</label><div class="value" style="font-size:20px">${money(gross-discount)}</div></div><div class="card metric"><label>Đã thu</label><div class="value" style="font-size:20px">${money(paid)}</div></div><div class="card metric"><label>Còn phải thu</label><div class="value" style="font-size:20px">${money(balance)}</div></div></div>
+ <div class="section card form-card"><div class="form-grid"><label class="field">Tìm phụ huynh, học sinh, khóa học<input id="finance-search" value="${safe(financeFilter)}" onkeydown="if(event.key==='Enter')changeFinanceFilter()" placeholder="Ví dụ: Minh Anh hoặc IELTS"></label><label class="field">Trạng thái<select id="finance-status" onchange="changeFinanceFilter()"><option value="all" ${financeStatus==='all'?'selected':''}>Tất cả</option><option ${financeStatus==='Đã đóng'?'selected':''}>Đã đóng</option><option ${financeStatus==='Đóng một phần'?'selected':''}>Đóng một phần</option><option ${financeStatus==='Chưa đóng'?'selected':''}>Chưa đóng</option></select></label></div><button class="btn secondary" onclick="changeFinanceFilter()">Lọc báo cáo</button></div>
+ <div class="section card table-card"><table><thead><tr><th>Phụ huynh / học sinh</th><th>Khóa học</th><th>Khoản thu</th><th>Phải thu sau giảm</th><th>Đã đóng</th><th>Còn lại</th><th>Trạng thái</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr><td><strong>${safe(r.parent)}</strong><br>${safe(r.student)}</td><td>${safe(r.course)}</td><td>${safe(r.term)}</td><td>${money(r.gross-r.discount)}</td><td>${money(r.paid)}</td><td>${money(r.gross-r.discount-r.paid)}</td><td>${badge(financeStatusName(r))}</td><td><button class="link" onclick="showFinanceDetail('${r.id}')">Chi tiết →</button></td></tr>`).join('')||'<tr><td colspan="8">Không có khoản thu phù hợp.</td></tr>'}</tbody></table></div>
+ ${chosen?`<div id="finance-detail" class="section card form-card"><h2>Chi tiết · ${safe(chosen.student)}</h2><p class="sub" style="line-height:2;margin:12px 0">Phụ huynh: ${safe(chosen.parent)} · Khóa: ${safe(chosen.course)}<br>Khoản thu: ${safe(chosen.term)} · Hạn: ${safe(chosen.due)}<br>Gốc: ${money(chosen.gross)} · Chiết khấu: ${money(chosen.discount)} ${chosen.promotionCode?'· Voucher '+safe(chosen.promotionCode):''}<br>Phải thu: ${money(chosen.gross-chosen.discount)} · Đã thu: ${money(chosen.paid)} · Còn: ${money(chosen.gross-chosen.discount-chosen.paid)}</p><h3>Lịch sử thanh toán</h3>${chosen.payments.length?chosen.payments.map(p=>`<div class="question">${money(p.amount)} · ${safe(p.note)}<br><span class="muted">${new Date(p.at).toLocaleString('vi-VN')}</span></div>`).join(''):chosen.paid>0?'<p class="sub">Số dư đã đóng có sẵn trong dữ liệu mẫu; chưa có mã giao dịch chi tiết.</p>':'<p class="sub">Chưa ghi nhận thanh toán.</p>'}${chosen.live?`<h3 style="margin-top:20px">Audit liên quan</h3>${state.finance.audit.filter(a=>a.detail.includes(chosen.term)).slice().reverse().map(a=>`<div class="question"><strong>${safe(a.action)}</strong><p class="sub">${safe(a.detail)}</p><span class="muted">${safe(a.actor)} · ${new Date(a.at).toLocaleString('vi-VN')}</span></div>`).join('')||'<p class="sub">Chưa có thao tác mới trong phiên.</p>'}`:''}</div>`:''}
+ <p class="sub" style="margin:18px 0">Các phụ huynh ngoài Minh Anh là dữ liệu trình diễn. Giao dịch mới của Minh Anh cập nhật theo sổ học phí trong cùng phiên trình duyệt.</p>`;
+};
+const renderBeforeFinanceReport=render;
+render=function(){renderBeforeFinanceReport();let nav=document.querySelector('[data-page="financeReport"]');if(!nav){nav=document.createElement('button');nav.className='nav';nav.dataset.page='financeReport';nav.innerHTML='<b>▥</b><span>Báo cáo thu tiền</span>';nav.onclick=()=>go('financeReport');document.querySelector('[data-page="promotions"]').after(nav)}nav.style.display=currentAccount()?.role==='manager'?'flex':'none';nav.classList.toggle('active',page==='financeReport');if(page==='financeReport')el('crumb').textContent='Báo cáo thu tiền'};
+const goBeforeFinanceReport=go;
+go=function(p){if(p==='financeReport'){if(currentAccount()?.role!=='manager')return toast('Chỉ quản lý được xem báo cáo thu tiền');page=p;render();window.scrollTo(0,0);return}goBeforeFinanceReport(p)};
+const dashboardBeforeFinanceReport=views.dashboard;
+views.dashboard=()=>dashboardBeforeFinanceReport()+`<div class="section card form-card"><h2>Báo cáo thu học phí</h2><p class="sub" style="margin:12px 0">Xem phụ huynh đã đóng khóa nào, ưu đãi, số còn thiếu và lịch sử thanh toán.</p><button class="btn secondary" onclick="go('financeReport')">Mở báo cáo thu tiền →</button></div>`;
+render();
 </script></body></html>
 
 
