@@ -170,7 +170,131 @@ views.quizBuilder = () => `${title('Tạo bài kiểm tra bằng AI','Nhập ch�
 function showManualQuiz(){el('quiz-editor').style.display='block';el('quiz-editor').scrollIntoView({behavior:'smooth',block:'start'})}
 let quizGenerating=false;
 async function generateQuickQuiz(){if(quizGenerating)return;const klass=el('ai-quiz-class').value,topic=el('ai-quiz-topic').value.trim(),notes=el('ai-quiz-notes').value.trim(),status=el('ai-quiz-status'),button=el('ai-quiz-button');if(topic.length<3){toast('Hãy nhập chủ đề bài kiểm tra');return}if(location.protocol==='file:'){toast('Hãy mở demo qua máy chủ để dùng AI');return}const level=klass.startsWith('KET')?'KET A2':klass.startsWith('PET')?'PET B1':'IELTS';quizGenerating=true;button.disabled=true;status.className='notice';status.textContent='AI đang tạo câu hỏi…';try{const response=await fetch('/api/generate-quiz',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic,level,notes})});const draft=await response.json();if(!response.ok)throw new Error(draft.error||'Không thể tạo bài');showManualQuiz();el('quiz-title').value=draft.title;el('quiz-class').value=klass;draft.questions.forEach((q,i)=>{const n=i+1;el(`q${n}-text`).value=q.text;['a','b','c'].forEach((key,j)=>el(`q${n}-${key}`).value=q.options[j]);el(`q${n}-correct`).value=String(q.correct)});status.textContent=`AI đã tạo bản nháp bằng ${draft.model}. Hãy đọc, sửa câu hỏi và đáp án rồi bấm “Lưu và giao”.`;toast('Đã tạo 3 câu hỏi, chờ giáo viên duyệt')}catch(error){status.className='notice';status.style.background='#fff0f0';status.style.color='#b43c4c';status.textContent='Tạo bài chưa thành công: '+error.message}finally{quizGenerating=false;button.disabled=false}}
-</script><script>views.notice=()=>title("Thông báo học phí","Kênh Gmail chưa bật trên bản demo public")+`<div class="card form-card"><h2>Thông báo mẫu</h2><p class="sub" style="line-height:1.8;margin:14px 0">Bản triển khai trình bày dùng dữ liệu giả. Chức năng gửi email thật cần được kết nối với tài khoản và quyền gửi của trung tâm ở môi trường riêng.</p></div>`;render();</script></body></html>
+</script><script>views.notice=()=>title("Thông báo học phí","Kênh Gmail chưa bật trên bản demo public")+`<div class="card form-card"><h2>Thông báo mẫu</h2><p class="sub" style="line-height:1.8;margin:14px 0">Bản triển khai trình bày dùng dữ liệu giả. Chức năng gửi email thật cần được kết nối với tài khoản và quyền gửi của trung tâm ở môi trường riêng.</p></div>`;render();</script>
+<script>
+/* Bid demo: configurable Writing assignment and auditable tuition workflow. */
+state.finance.audit ||= [];
+state.finance.items.forEach(x => { x.discount ||= 0; x.payments ||= []; });
+save();
+const netFee = x => Math.max(0, x.amount - (x.discount || 0));
+const financeDue = () => state.finance.items.reduce((n,x) => n + Math.max(0,netFee(x)-x.paid),0);
+const auditFinance = (action, detail) => {
+  state.finance.audit.push({id:Date.now(),at:new Date().toISOString(),actor:currentAccount()?.email || 'demo',action,detail});
+  save();
+};
+function addInvoice() {
+  const term=el('invoice-term').value.trim(),amount=Number(el('invoice-amount').value),due=el('invoice-due').value;
+  if(term.length<5 || term.length>100 || !Number.isSafeInteger(amount) || amount<1000 || amount>100000000 || !due) return toast('Kiểm tra tên khoản thu, số tiền và hạn đóng');
+  const x={id:Date.now(),term,amount,due,paid:0,discount:0,payments:[]};
+  state.finance.items.unshift(x);auditFinance('Tạo khoản thu',term+' · '+money(amount)+' · hạn '+due);render();toast('Đã tạo khoản thu');
+}
+function applyDiscount(id) {
+  const x=state.finance.items.find(i=>i.id===id);if(!x)return;
+  const raw=prompt('Chiết khấu mới (VNĐ), nhập 0 để hủy ưu đãi',String(x.discount||0));if(raw===null)return;
+  const value=Number(raw.replace(/[^0-9]/g,''));
+  if(!Number.isSafeInteger(value)||value<0||value>x.amount-x.paid)return toast('Chiết khấu không hợp lệ hoặc vượt số còn phải thu');
+  const before=x.discount||0;x.discount=value;
+  auditFinance('Điều chỉnh chiết khấu',x.term+': '+money(before)+' → '+money(value)+'; còn thu '+money(netFee(x)-x.paid));
+  render();toast('Đã cập nhật chiết khấu');
+}
+recordPayment=function(id){
+  const x=state.finance.items.find(i=>i.id===id);if(!x)return;
+  const remaining=netFee(x)-x.paid;
+  const raw=prompt('Số tiền đã nhận (VNĐ)',String(remaining));if(raw===null)return;
+  const amount=Number(raw.replace(/[^0-9]/g,''));
+  if(!Number.isSafeInteger(amount)||amount<=0||amount>remaining)return toast('Số tiền không hợp lệ');
+  const ref=prompt('Mã giao dịch / ghi chú đối soát','Tiền mặt tại quầy');if(ref===null)return;
+  const note=ref.trim().slice(0,120);if(!note)return toast('Cần mã giao dịch hoặc ghi chú');
+  x.paid+=amount;x.payments.push({id:Date.now(),amount,note,at:new Date().toISOString()});
+  auditFinance('Ghi nhận thanh toán',x.term+': '+money(amount)+' · '+note+'; còn '+money(netFee(x)-x.paid));
+  render();toast('Đã ghi nhận '+money(amount));
+};
+const oldQueueNotice=queueNotice;
+queueNotice=function(){const before=state.finance.notices.length;oldQueueNotice();if(state.finance.notices.length>before){const n=state.finance.notices.at(-1);auditFinance('Lưu thông báo demo',n.channel+' · '+n.subject)}};
+views.tuition=()=>`<div class="heading"><div><p class="eyebrow">NORTHSTAR LMS / TÀI CHÍNH</p><h1>Học phí & chiết khấu</h1><p class="sub">Từ khoản thu đến ưu đãi, thanh toán và đối soát</p></div><button class="btn" onclick="go('notice')">Soạn thông báo</button></div>
+<div class="grid4"><div class="card metric"><label>Học phí gốc</label><div class="value" style="font-size:21px">${money(state.finance.items.reduce((n,x)=>n+x.amount,0))}</div></div><div class="card metric"><label>Chiết khấu</label><div class="value" style="font-size:21px">${money(state.finance.items.reduce((n,x)=>n+(x.discount||0),0))}</div></div><div class="card metric"><label>Đã thu</label><div class="value" style="font-size:21px">${money(state.finance.items.reduce((n,x)=>n+x.paid,0))}</div></div><div class="card metric"><label>Còn phải thu</label><div class="value" style="font-size:21px">${money(financeDue())}</div></div></div>
+<div class="section card form-card"><h2>Tạo khoản thu</h2><div class="form-grid"><label class="field">Tên khoản thu<input id="invoice-term" maxlength="100" placeholder="Học phí tháng 01/2027"></label><label class="field">Số tiền gốc (VNĐ)<input id="invoice-amount" type="number" min="1000" max="100000000" value="2400000"></label><label class="field">Hạn đóng<input id="invoice-due" type="date"></label></div><button class="btn" onclick="addInvoice()">Tạo khoản thu</button></div>
+<div class="section card table-card"><table><thead><tr><th>Khoản thu</th><th>Hạn</th><th>Gốc</th><th>Chiết khấu</th><th>Phải thu</th><th>Đã thu</th><th>Còn lại</th><th>Thao tác</th></tr></thead><tbody>${state.finance.items.map(x=>`<tr><td>${safe(x.term)}</td><td>${safe(x.due)}</td><td>${money(x.amount)}</td><td>${money(x.discount||0)}</td><td>${money(netFee(x))}</td><td>${money(x.paid)}</td><td>${money(Math.max(0,netFee(x)-x.paid))}</td><td><button class="link" onclick="applyDiscount(${x.id})">Chiết khấu</button> ${netFee(x)>x.paid?`<button class="link" onclick="recordPayment(${x.id})">Thu tiền</button>`:''}</td></tr>`).join('')}</tbody></table></div>
+<div class="section card form-card"><h2>Nhật ký audit tài chính</h2><p class="sub">Lưu trong phiên demo trên trình duyệt, kèm tài khoản và thời gian thao tác.</p>${state.finance.audit.length?state.finance.audit.slice().reverse().map(a=>`<div class="question"><strong>${safe(a.action)}</strong><p class="sub">${safe(a.detail)}</p><span class="muted">${safe(a.actor)} · ${new Date(a.at).toLocaleString('vi-VN')}</span></div>`).join(''):'<p class="sub" style="margin-top:12px">Chưa có thao tác mới.</p>'}</div>`;
+const parentBeforeFinance=views.parent;
+views.parent=()=>parentBeforeFinance().replaceAll(money(dueAmount()),money(financeDue()))+`<div class="section card form-card"><h2>Đối soát học phí & ưu đãi</h2>${state.finance.items.map(x=>`<div class="question"><strong>${safe(x.term)}</strong><p class="sub">Gốc ${money(x.amount)} · Chiết khấu ${money(x.discount||0)} · Phải thu ${money(netFee(x))} · Đã đóng ${money(x.paid)} · Còn ${money(Math.max(0,netFee(x)-x.paid))}</p></div>`).join('')}</div>`;
+const assignBeforeWriting=views.assign;
+views.assign=()=>assignBeforeWriting()+`<div class="section card form-card"><h2>Giao bài Writing theo đề riêng</h2><div class="form-grid"><label class="field">Tên bài<input id="writing-title" maxlength="100" placeholder="My favourite place"></label><label class="field">Lớp<select id="writing-class"><option>KET 2A</option><option>PET 1B</option><option>IELTS 6.0</option></select></label><label class="field">Hạn nộp<input id="writing-due" type="date"></label></div><label class="field">Đề bài<textarea id="writing-prompt" rows="4" maxlength="700" placeholder="Write about a place you like. Describe it and explain why you like it."></textarea></label><button class="btn" onclick="createWritingAssignment()">Giao bài Writing</button></div>`;
+function createWritingAssignment(){
+  const name=el('writing-title').value.trim(),klass=el('writing-class').value,promptText=el('writing-prompt').value.trim(),due=el('writing-due').value;
+  if(name.length<5||promptText.length<10||!due)return toast('Nhập tên, đề bài và hạn nộp');
+  const level=klass.startsWith('KET')?'KET A2':klass.startsWith('PET')?'PET B1':'IELTS';
+  const a={id:Date.now(),name,level,class:klass,due,prompt:promptText,type:'writing',done:0,total:klass==='KET 2A'?14:klass==='PET 1B'?7:9,status:'Đang diễn ra'};
+  state.homework.unshift(a);state.activeAssignment=a.id;state.studentDone=false;state.reviewed=false;state.submission=null;state.review=null;state.assigned++;save();render();toast('Đã giao bài Writing cho '+klass);
+}
+const quizListBeforeWriting=views.quizList;
+views.quizList=()=>quizListBeforeWriting()+`<div class="section"><h2>Bài Writing được giao</h2><div class="lesson-grid">${state.homework.filter(x=>x.type==='writing'&&x.class==='KET 2A').map(a=>`<div class="card lesson"><span class="kicker">${safe(a.level)} · WRITING</span><h3>${safe(a.name)}</h3><p>Hạn nộp ${safe(a.due)}<br>${state.submission?.assignmentId===a.id?'Đã nộp':'Chưa nộp'}</p><button class="btn secondary" onclick="openWriting(${a.id})">Mở bài Writing</button></div>`).join('')||'<p class="sub">Chưa có bài Writing cho KET 2A.</p>'}</div></div>`;
+function openWriting(id){state.activeAssignment=id;save();go('student')}
+const studentBeforeWriting=views.student;
+views.student=()=>{
+  const a=state.homework.find(x=>x.id===state.activeAssignment&&x.type==='writing');
+  if(!a)return studentBeforeWriting();
+  const submitted=state.submission?.assignmentId===a.id;
+  return title(safe(a.name),safe(a.level)+' · '+safe(a.class)+' · Hạn '+safe(a.due))+`<div class="card form-card"><h2>Đề bài</h2><p class="sub" style="white-space:pre-wrap;margin:12px 0 20px">${safe(a.prompt)}</p>${submitted?`<div class="notice">Đã nộp bài. ${state.reviewed?'Điểm giáo viên công bố: '+state.review.grade+'/10 · '+safe(state.review.feedback):'Đang chờ AI chấm và giáo viên duyệt.'}</div><div class="question" style="white-space:pre-wrap">${safe(state.submission.writing)}</div>`:`<label class="field">Bài viết của em<textarea id="writing-answer" rows="12" maxlength="5000" placeholder="Write your answer here..."></textarea></label><button class="btn" onclick="submitWriting(${a.id})">Nộp bài Writing</button>`}</div>`;
+};
+function submitWriting(id){const a=state.homework.find(x=>x.id===id),writing=el('writing-answer').value.trim();if(!a||writing.length<20)return toast('Bài viết cần ít nhất 20 ký tự');state.submission={assignmentId:id,type:'writing',title:a.name,prompt:a.prompt,level:a.level,writing,submittedAt:new Date().toISOString()};state.studentDone=true;state.reviewed=false;state.review=null;state.pending++;state.submitted++;a.done++;save();render();toast('Đã nộp bài Writing')}
+const reviewBeforeWriting=views.review;
+views.review=()=>{
+  const s=state.submission;if(s?.type!=='writing')return reviewBeforeWriting();
+  const ai=s.grokGrade;
+  return title('Duyệt bài Writing',safe(s.title)+' · '+safe(s.level))+`<div class="form-grid"><div class="card form-card"><h2>Đề bài & bài làm</h2><p class="sub" style="white-space:pre-wrap;margin:14px 0">${safe(s.prompt)}</p><div class="question" style="white-space:pre-wrap">${safe(s.writing)}</div></div><div class="card form-card"><h2>AI chấm sơ bộ</h2><p class="sub">Thang điểm demo 0–10; giáo viên quyết định điểm công bố.</p><button class="btn secondary" id="grok-button" onclick="gradeWithGrok()" ${state.reviewed?'disabled':''}>Chấm bằng AI</button><div id="grok-status" aria-live="polite"></div>${ai?`<div class="notice">AI đề xuất ${safe(ai.score)}/10 · ${safe(ai.feedback)}</div><div class="card table-card"><table><tbody>${ai.criteria.map(c=>`<tr><td>${safe(c.name)}</td><td>${safe(c.score)}/${safe(c.max)}</td><td>${safe(c.comment)}</td></tr>`).join('')}</tbody></table></div>`:''}<label class="field">Điểm giáo viên<input id="grade" type="number" min="0" max="10" step=".5" value="${safe(state.review?.grade??ai?.score??'')}"></label><label class="field">Nhận xét<textarea id="feedback" rows="4">${safe(state.review?.feedback??ai?.feedback??'')}</textarea></label><button class="btn" onclick="approveWriting()" ${state.reviewed?'disabled':''}>Duyệt và công bố</button></div></div>`;
+};
+async function gradeWritingDemo(){
+  const s=state.submission;if(!s?.writing)return toast('Chưa có bài Writing');
+  const button=el('grok-button'),status=el('grok-status');button.disabled=true;status.textContent='AI đang chấm bài…';
+  try{const response=await fetch('/api/grade-writing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({writing:s.writing,prompt:s.prompt||'Write about your daily routine.',level:s.level||'KET A2'})});const result=await response.json();if(!response.ok)throw Error(result.error||'Không thể chấm bài');s.grokGrade=result;save();render();toast('AI đề xuất '+result.score+'/10; giáo viên cần duyệt')}catch(e){status.textContent='Chấm AI chưa thành công: '+e.message;button.disabled=false}
+}
+gradeWithGrok=gradeWritingDemo;
+function approveWriting(){const score=Number(el('grade').value),feedback=el('feedback').value.trim();if(!Number.isFinite(score)||score<0||score>10||feedback.length<5)return toast('Nhập điểm 0–10 và nhận xét');state.review={grade:score,feedback};state.reviewed=true;state.pending=Math.max(0,state.pending-1);save();render();toast('Đã công bố điểm Writing')}
+const resetBeforeAudit=resetDemo;
+resetDemo=function(){resetBeforeAudit();if(!state.finance.audit){state.finance.audit=[];state.finance.items.forEach(x=>{x.discount=0;x.payments=[]});save()}};
+render();
+</script><script>
+/* One voucher per invoice; saved snapshots preserve the applied value for audit. */
+state.finance.promotions ||= [{id:1,code:'WELCOME10',name:'Ưu đãi học viên mới',type:'percent',value:10,cap:250000,limit:20,used:0,expires:'2027-03-31',active:true},{id:2,code:'SIBLING200',name:'Ưu đãi anh chị em',type:'amount',value:200000,cap:0,limit:20,used:0,expires:'2027-03-31',active:true}];
+save();
+function createPromotion(){
+  const code=el('promo-code').value.trim().toUpperCase(),name=el('promo-name').value.trim(),type=el('promo-type').value,value=Number(el('promo-value').value),cap=Number(el('promo-cap').value||0),limit=Number(el('promo-limit').value),expires=el('promo-expires').value;
+  if(!/^[A-Z0-9_-]{4,24}$/.test(code)||name.length<4||state.finance.promotions.some(p=>p.code===code))return toast('Mã ưu đãi cần 4–24 ký tự và không trùng');
+  if(!['percent','amount'].includes(type)||!Number.isSafeInteger(value)||value<=0||(type==='percent'&&value>100)||!Number.isSafeInteger(cap)||cap<0||!Number.isSafeInteger(limit)||limit<1||!expires)return toast('Kiểm tra giá trị, trần giảm, lượt dùng và hạn');
+  const p={id:Date.now(),code,name,type,value,cap,limit,used:0,expires,active:true};
+  state.finance.promotions.push(p);auditFinance('Tạo chính sách ưu đãi',code+' · '+name+' · '+(type==='percent'?value+'% (tối đa '+money(cap||100000000)+')':money(value)));
+  render();toast('Đã tạo ưu đãi '+code);
+}
+function togglePromotion(id){
+  const p=state.finance.promotions.find(x=>x.id===id);if(!p)return;p.active=!p.active;
+  auditFinance(p.active?'Kích hoạt ưu đãi':'Tạm dừng ưu đãi',p.code);render();
+}
+function applyPromotion(id){
+  const x=state.finance.items.find(i=>i.id===id),code=el('promo-for-'+id)?.value,p=state.finance.promotions.find(v=>v.code===code);
+  if(!x||!p||!p.active||p.used>=p.limit||p.expires<new Date().toISOString().slice(0,10))return toast('Ưu đãi không còn hiệu lực');
+  const discount=Math.min(x.amount-x.paid,p.type==='percent'?Math.min(Math.round(x.amount*p.value/100),p.cap||x.amount):p.value);
+  if(discount<=0)return toast('Khoản thu này không còn số dư để giảm');
+  const before=x.discount||0;
+  if(x.promotionCode){const previous=state.finance.promotions.find(v=>v.code===x.promotionCode);if(previous)previous.used=Math.max(0,previous.used-1)}
+  x.discount=discount;x.promotionCode=p.code;p.used++;
+  auditFinance('Áp dụng voucher',x.term+' · '+p.code+' · '+money(before)+' → '+money(discount)+'; phải thu '+money(netFee(x)));
+  render();toast('Đã áp dụng '+p.code);
+}
+const customDiscountBeforePromotion=applyDiscount;
+applyDiscount=function(id){const x=state.finance.items.find(i=>i.id===id),old=x?.discount;customDiscountBeforePromotion(id);if(x&&x.discount!==old&&x.promotionCode){const p=state.finance.promotions.find(v=>v.code===x.promotionCode);if(p)p.used=Math.max(0,p.used-1);x.promotionCode=null;save()}};
+views.promotions=()=>`<div class="heading"><div><p class="eyebrow">NORTHSTAR LMS / TÀI CHÍNH</p><h1>Quản lý ưu đãi</h1><p class="sub">Voucher theo %, trần giảm, số tiền cố định hoặc mức tùy chỉnh</p></div><button class="btn secondary" onclick="go('tuition')">Xem sổ học phí</button></div>
+<div class="card form-card"><h2>Tạo voucher</h2><div class="form-grid"><label class="field">Mã voucher<input id="promo-code" maxlength="24" placeholder="WELCOME10"></label><label class="field">Tên chương trình<input id="promo-name" maxlength="100" placeholder="Ưu đãi học viên mới"></label><label class="field">Loại<select id="promo-type" onchange="el('promo-cap-field').style.display=this.value==='percent'?'block':'none'"><option value="percent">Giảm theo %</option><option value="amount">Giảm số tiền cố định</option></select></label><label class="field">Giá trị (% hoặc VNĐ)<input id="promo-value" type="number" min="1" value="10"></label><label class="field" id="promo-cap-field">Giảm tối đa (VNĐ; 0 = không giới hạn)<input id="promo-cap" type="number" min="0" value="250000"></label><label class="field">Số lượt dùng tối đa<input id="promo-limit" type="number" min="1" value="20"></label><label class="field">Hết hạn<input id="promo-expires" type="date" value="2027-03-31"></label></div><button class="btn" onclick="createPromotion()">Lưu voucher</button></div>
+<div class="section card table-card"><table><thead><tr><th>Mã / chương trình</th><th>Quy tắc</th><th>Lượt dùng</th><th>Hiệu lực</th><th>Trạng thái</th><th></th></tr></thead><tbody>${state.finance.promotions.map(p=>`<tr><td><strong>${safe(p.code)}</strong><br>${safe(p.name)}</td><td>${p.type==='percent'?p.value+'% · tối đa '+(p.cap?money(p.cap):'không giới hạn'):money(p.value)}</td><td>${p.used}/${p.limit}</td><td>Đến ${safe(p.expires)}</td><td>${p.active?'Đang bật':'Tạm dừng'}</td><td><button class="link" onclick="togglePromotion(${p.id})">${p.active?'Tạm dừng':'Bật lại'}</button></td></tr>`).join('')}</tbody></table></div>
+<div class="section card form-card"><h2>Áp dụng vào khoản thu</h2><p class="sub">Mỗi khoản thu dùng một voucher. Có thể điều chỉnh thủ công ở sổ học phí; mọi thay đổi được ghi trong audit.</p>${state.finance.items.map(x=>`<div class="question"><strong>${safe(x.term)}</strong><p class="sub">Gốc ${money(x.amount)} · Đã thu ${money(x.paid)} · Đang giảm ${money(x.discount||0)} ${x.promotionCode?'('+safe(x.promotionCode)+')':''}</p><select id="promo-for-${x.id}">${state.finance.promotions.filter(p=>p.active).map(p=>`<option value="${safe(p.code)}">${safe(p.code)} · ${safe(p.name)}</option>`).join('')}</select> <button class="btn secondary" onclick="applyPromotion(${x.id})">Áp dụng</button></div>`).join('')}</div>`;
+const renderBeforePromotion=render;
+render=function(){renderBeforePromotion();let nav=document.querySelector('[data-page="promotions"]');if(!nav){nav=document.createElement('button');nav.className='nav';nav.dataset.page='promotions';nav.innerHTML='<b>%</b><span>Ưu đãi</span>';nav.onclick=()=>go('promotions');document.querySelector('[data-page="tuition"]').after(nav)}nav.style.display=currentAccount()?.role==='manager'?'flex':'none';nav.classList.toggle('active',page==='promotions');if(page==='promotions')el('crumb').textContent='Ưu đãi'};
+const goBeforePromotion=go;
+go=function(p){if(p==='promotions'){if(currentAccount()?.role!=='manager')return toast('Chỉ quản lý được xem ưu đãi');page=p;render();window.scrollTo(0,0);return}goBeforePromotion(p)};
+const resetBeforePromotion=resetDemo;
+resetDemo=function(){resetBeforePromotion();if(!state.finance.promotions){state.finance.promotions=[];save()}};
+render();
+</script></body></html>
 
 
 
