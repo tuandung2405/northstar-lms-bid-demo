@@ -131,7 +131,9 @@ http.createServer((req, res) => {
     let body = '';
     req.on('data', chunk => { body += chunk; if (body.length > 1000) req.destroy(); });
     return req.on('end', async () => {
-      if (!sameOrigin(req)) return send(res, 403, {error:'Nguồn không hợp lệ.'});
+      // Some embedded browsers omit Origin (or send "null") for a native form POST.
+      // The high-entropy access code is still required; reject a named foreign origin.
+      if (req.headers.origin && req.headers.origin !== 'null' && !sameOrigin(req)) return send(res, 403, {error:'Nguồn không hợp lệ.'});
       const guess = new URLSearchParams(body).get('password') || '';
       const a = crypto.createHash('sha256').update(guess).digest(), b = crypto.createHash('sha256').update(accessPassword).digest();
       if (!crypto.timingSafeEqual(a, b)) return send(res, 401, {error:'Mã truy cập không đúng.'});
