@@ -12,11 +12,13 @@ const model = 'openrouter/free';
 const production = process.env.NODE_ENV === 'production';
 const accessPassword = process.env.DEMO_ACCESS_PASSWORD || '';
 if (production && (!accessPassword || accessPassword.length < 16)) throw new Error('Production requires DEMO_ACCESS_PASSWORD of at least 16 characters.');
-const accessLimit = Number(process.env.DEMO_ACCESS_LIMIT || 10);
-if (!Number.isInteger(accessLimit) || accessLimit < 1 || accessLimit > 10) throw new Error('DEMO_ACCESS_LIMIT must be an integer from 1 to 10.');
+const accessLimit = Number(process.env.DEMO_ACCESS_LIMIT || 50);
+if (!Number.isInteger(accessLimit) || accessLimit < 1 || accessLimit > 50) throw new Error('DEMO_ACCESS_LIMIT must be an integer from 1 to 50.');
+const accessLifetimeMs = 7 * 24 * 60 * 60 * 1000;
+const accessIssuedAt = Date.now();
 let accessUses = 0;
 const accessDb = process.env.DATABASE_URL ? new Pool({connectionString: process.env.DATABASE_URL, max: 2}) : null;
-const accessFingerprint = crypto.createHash('sha256').update(accessPassword).digest('hex');
+const accessFingerprint = crypto.createHash('sha256').update(`access-v2:${accessPassword}`).digest('hex');
 const sessions = new Map();
 const attempts = new Map();
 const loginWindowMs = 15 * 60 * 1000;
@@ -45,14 +47,18 @@ function sameOrigin(req) { const origin = req.headers.origin; if (!origin) retur
 function limited(map, key, max, windowMs) { const now = Date.now(), item = map.get(key); if (!item || item.until < now) { map.set(key, {count: 1, until: now + windowMs}); return false; } item.count++; return item.count > max; }
 async function reserveAccessUse() {
   if (!accessDb) {
-    if (accessUses >= accessLimit) return false;
+    if (Date.now() >= accessIssuedAt + accessLifetimeMs) return 'expired';
+    if (accessUses >= accessLimit) return 'exhausted';
     accessUses++;
-    return true;
+    return 'admitted';
   }
-  await accessDb.query('CREATE TABLE IF NOT EXISTS demo_access_usage (id integer PRIMARY KEY, fingerprint text NOT NULL, used integer NOT NULL)');
-  await accessDb.query('INSERT INTO demo_access_usage (id, fingerprint, used) VALUES (1, $1, 0) ON CONFLICT (id) DO UPDATE SET fingerprint = EXCLUDED.fingerprint, used = 0 WHERE demo_access_usage.fingerprint <> EXCLUDED.fingerprint', [accessFingerprint]);
-  const result = await accessDb.query('UPDATE demo_access_usage SET used = used + 1 WHERE id = 1 AND used < $1 RETURNING used', [accessLimit]);
-  return result.rowCount === 1;
+  await accessDb.query('CREATE TABLE IF NOT EXISTS demo_access_usage (id integer PRIMARY KEY, fingerprint text NOT NULL, used integer NOT NULL, issued_at timestamptz NOT NULL DEFAULT now())');
+  await accessDb.query('ALTER TABLE demo_access_usage ADD COLUMN IF NOT EXISTS issued_at timestamptz NOT NULL DEFAULT now()');
+  await accessDb.query('INSERT INTO demo_access_usage (id, fingerprint, used, issued_at) VALUES (1, $1, 0, now()) ON CONFLICT (id) DO UPDATE SET fingerprint = EXCLUDED.fingerprint, used = 0, issued_at = now() WHERE demo_access_usage.fingerprint <> EXCLUDED.fingerprint', [accessFingerprint]);
+  const result = await accessDb.query("UPDATE demo_access_usage SET used = used + 1 WHERE id = 1 AND used < $1 AND issued_at > now() - interval '7 days' RETURNING used", [accessLimit]);
+  if (result.rowCount === 1) return 'admitted';
+  const state = await accessDb.query("SELECT issued_at <= now() - interval '7 days' AS expired FROM demo_access_usage WHERE id = 1");
+  return state.rows[0]?.expired ? 'expired' : 'exhausted';
 }
 function loginPage() { return `<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Northstar LMS · Quyền truy cập</title><style>body{font:16px system-ui;background:#f5f7fb;color:#16233b;display:grid;place-items:center;min-height:100vh;margin:0}.box{background:#fff;border-radius:16px;padding:36px;width:min(360px,calc(100% - 50px));box-shadow:0 14px 50px #16233b18}h1{font-size:24px}input,button{box-sizing:border-box;width:100%;padding:13px;border-radius:8px;font:inherit}input{border:1px solid #cad2e0}button{margin-top:12px;border:0;background:#405de6;color:#fff;cursor:pointer}p{color:#718096;font-size:13px}</style><div class="box"><h1>Northstar LMS</h1><p>Bản demo dành cho người có mã truy cập.</p><form method="post" action="/access"><input name="password" type="password" placeholder="Mã truy cập demo" required autocomplete="off"><button type="submit">Mở demo</button></form></div></html>`; }
 
@@ -132,7 +138,6 @@ async function generateQuiz(req, res) {
 http.createServer((req, res) => {
   if (req.method === 'GET' && req.url === '/health') return send(res, 200, {status:'ok'});
   if (req.method === 'POST' && req.url === '/access' && production) {
-    if (limited(attempts, ip(req), 20, loginWindowMs)) return send(res, 429, {error:'Quá nhiều lần thử. Vui lòng chờ 15 phút.'});
     let body = '';
     req.on('data', chunk => { body += chunk; if (body.length > 1000) req.destroy(); });
     return req.on('end', async () => {
@@ -141,9 +146,14 @@ http.createServer((req, res) => {
       if (req.headers.origin && req.headers.origin !== 'null' && !sameOrigin(req)) return send(res, 403, {error:'Nguồn không hợp lệ.'});
       const guess = new URLSearchParams(body).get('password') || '';
       const a = crypto.createHash('sha256').update(guess).digest(), b = crypto.createHash('sha256').update(accessPassword).digest();
-      if (!crypto.timingSafeEqual(a, b)) return send(res, 401, {error:'Mã truy cập không đúng.'});
+      if (!crypto.timingSafeEqual(a, b)) {
+        if (limited(attempts, ip(req), 20, loginWindowMs)) return send(res, 429, {error:'Quá nhiều lần thử. Vui lòng chờ 15 phút.'});
+        return send(res, 401, {error:'Mã truy cập không đúng.'});
+      }
       try {
-        if (!await reserveAccessUse()) return send(res, 403, {error:'Mã truy cập đã hết 10 lượt sử dụng.'});
+        const accessState = await reserveAccessUse();
+        if (accessState === 'expired') return send(res, 403, {error:'Mã truy cập đã hết hạn 7 ngày.'});
+        if (accessState === 'exhausted') return send(res, 403, {error:`Mã truy cập đã hết ${accessLimit} lượt sử dụng.`});
       } catch {
         return send(res, 503, {error:'Chưa kiểm tra được số lượt sử dụng mã. Vui lòng thử lại sau.'});
       }

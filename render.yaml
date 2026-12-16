@@ -18,7 +18,7 @@ services:
           name: northstar-demo-access
           property: connectionString
       - key: DEMO_ACCESS_LIMIT
-        value: '10'
+        value: '50'
 databases:
   - name: northstar-demo-access
     plan: free
