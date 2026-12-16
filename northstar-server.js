@@ -6,6 +6,7 @@ const {Pool} = require('pg');
 
 const html = path.join(__dirname, 'northstar-lms-demo.html');
 const operationsScript = path.join(__dirname, 'northstar-operations.js');
+const listingsScript = path.join(__dirname, 'northstar-listings.js');
 const port = Number(process.env.PORT || process.env.NORTHSTAR_PORT || 8765);
 const model = 'openrouter/free';
 const production = process.env.NODE_ENV === 'production';
@@ -163,6 +164,10 @@ http.createServer((req, res) => {
   if (req.method === 'GET' && req.url === '/northstar-operations.js') {
     headers(res, 'application/javascript; charset=utf-8');
     return fs.createReadStream(operationsScript).pipe(res);
+  }
+  if (req.method === 'GET' && req.url === '/northstar-listings.js') {
+    headers(res, 'application/javascript; charset=utf-8');
+    return fs.createReadStream(listingsScript).pipe(res);
   }
   if (req.method === 'POST' && ['/api/grade-writing','/api/generate-quiz'].includes(req.url)) {
     if (!sameOrigin(req)) return send(res, 403, {error:'Nguồn không hợp lệ.'});

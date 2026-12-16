@@ -55,7 +55,8 @@ function createStudent() {
   if(name.length<2||parent.length<2||!birth||!enrolled||birth>=todayLocal()||enrolled<birth) return toast('Kiểm tra họ tên và ngày sinh/ghi danh');
   if(!/^(?:\+84|0)\d{9,10}$/.test(phone)) return toast('Số điện thoại phụ huynh không hợp lệ');
   if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return toast('Email phụ huynh không hợp lệ');
-  ops().students.push({id:Date.now(),name,birth,parent,phone,email,enrolled,classId});
+  ops().students.unshift({id:Date.now(),name,birth,parent,phone,email,enrolled,classId});
+  if(typeof listingState!=='undefined')listingState.admissions={page:1,size:listingState.admissions?.size||5,query:'',filter:''};
   opsAudit('Ghi danh học viên',name+' · '+parent+' · '+className(classId));render();toast('Đã lưu hồ sơ '+name);
 }
 
@@ -77,7 +78,9 @@ views.classes = () => title('Lớp học','Tạo lớp, xếp học viên và g�
 function createClass() {
   const name=el('ops-class-name').value.trim(),group=el('ops-class-group').value,start=el('ops-class-start').value,teacher=el('ops-class-teacher').value.trim();
   if(name.length<3||teacher.length<2||!start||ops().classes.some(c=>c.name.toLocaleLowerCase('vi-VN')===name.toLocaleLowerCase('vi-VN'))) return toast('Nhập đủ thông tin và tên lớp không trùng');
-  ops().classes.push({id:Date.now(),name,group,start,teacher});opsAudit('Tạo lớp',name+' · '+group+' · '+teacher);render();toast('Đã tạo lớp '+name);
+  ops().classes.unshift({id:Date.now(),name,group,start,teacher});
+  if(typeof listingState!=='undefined')listingState.classes={page:1,size:listingState.classes?.size||5,query:'',filter:''};
+  opsAudit('Tạo lớp',name+' · '+group+' · '+teacher);render();toast('Đã tạo lớp '+name);
 }
 let attendanceClassId=1,attendanceDate=todayLocal();
 function openAttendance(id){attendanceClassId=Number(id);go('attendance')}
